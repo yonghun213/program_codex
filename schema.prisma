@@ -1,0 +1,716 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["driverAdapters"]
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+// 사용자 & 인증
+model User {
+  id            String         @id @default(cuid())
+  email         String         @unique
+  password      String         // bcrypt hashed
+  name          String
+  role          String         @default("VIEWER") // ADMIN, PM, CONTRIBUTOR, VIEWER
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  assignedTasks Task[]         @relation("TaskAssignee")
+  notifications Notification[]
+  taskComments  TaskComment[]
+}
+
+// 국가 & 설정
+model Country {
+  id        String   @id @default(cuid())
+  code      String   @unique // MX, CO, CA
+  name      String
+  currency  String
+  timezone  String
+  createdAt DateTime @default(now())
+}
+
+// 매장
+model Store {
+  id               String   @id @default(cuid())
+  tempName         String?
+  officialName     String?
+  country          String
+  city             String?
+  address          String?
+  timezone         String
+  storePhone       String?
+  storeEmail       String?
+  
+  // 점주 정보
+  ownerName        String?
+  ownerPhone       String?
+  ownerEmail       String?
+  ownerAddress     String?
+  
+  status           String   @default("PLANNING")
+  createdBy        String
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  
+  plannedOpenDates PlannedOpenDate[]
+  milestones       Milestone[]
+  tasks            Task[]
+  files            StoreFile[]
+}
+
+model PlannedOpenDate {
+  id        String   @id @default(cuid())
+  storeId   String
+  date      DateTime
+  reason    String?
+  changedBy String
+  createdAt DateTime @default(now())
+  store     Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+}
+
+// 마일스톤
+model Milestone {
+  id        String   @id @default(cuid())
+  storeId   String
+  type      String   // CONTRACT_SIGNED, CONSTRUCTION_START, SOFT_OPEN, GRAND_OPEN, OPEN_DATE
+  date      DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  store     Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+}
+
+// 템플릿
+model Template {
+  id        String          @id @default(cuid())
+  name      String
+  version   Int             @default(1)
+  isActive  Boolean         @default(true)
+  createdAt DateTime        @default(now())
+  phases    TemplatePhase[]
+}
+
+model TemplatePhase {
+  id         String         @id @default(cuid())
+  templateId String
+  name       String
+  order      Int
+  template   Template       @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  tasks      TemplateTask[]
+}
+
+model TemplateTask {
+  id              String        @id @default(cuid())
+  phaseId         String
+  title           String
+  description     String?
+  anchorEvent     String        @default("OPEN_DATE")
+  offsetDays      Int
+  durationDays    Int           @default(1)
+  workdayRule     String        @default("CALENDAR_DAYS")
+  isMilestone     Boolean       @default(false)
+  roleResponsible String?
+  order           Int
+  phase           TemplatePhase @relation(fields: [phaseId], references: [id], onDelete: Cascade)
+}
+
+// 태스크
+model Task {
+  id             String           @id @default(cuid())
+  storeId        String
+  title          String
+  description    String?
+  phase          String
+  ownerUserId    String?
+  assigneeId     String?
+  startDate      DateTime
+  dueDate        DateTime
+  status         String           @default("NOT_STARTED")
+  priority       String           @default("MEDIUM")
+  
+  sourceType     String           @default("TEMPLATE")
+  templateTaskId String?
+  manualOverride Boolean          @default(false)
+  locked         Boolean          @default(false)
+  calendarRule   String           @default("CALENDAR_DAYS")
+  
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  
+  store          Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  assignee       User?            @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  dependencies   TaskDependency[] @relation("DependentTask")
+  dependents     TaskDependency[] @relation("DependencyTask")
+  comments       TaskComment[]
+  checklist      TaskChecklistItem[]
+}
+
+// 태스크 코멘트
+model TaskComment {
+  id        String   @id @default(cuid())
+  taskId    String
+  userId    String
+  content   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// 태스크 체크리스트
+model TaskChecklistItem {
+  id          String   @id @default(cuid())
+  taskId      String
+  content     String
+  isCompleted Boolean  @default(false)
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  task        Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+}
+
+model TaskDependency {
+  id              String @id @default(cuid())
+  taskId          String
+  dependsOnTaskId String
+  task            Task   @relation("DependentTask", fields: [taskId], references: [id], onDelete: Cascade)
+  dependsOn       Task   @relation("DependencyTask", fields: [dependsOnTaskId], references: [id], onDelete: Cascade)
+}
+
+// 파일
+model StoreFile {
+  id          String   @id @default(cuid())
+  storeId     String
+  fileName    String
+  fileType    String
+  fileSize    Int
+  filePath    String
+  storageType String   @default("LOCAL")
+  uploadedBy  String
+  createdAt   DateTime @default(now())
+  store       Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+}
+
+// 감사 로그
+model AuditLog {
+  id         String   @id @default(cuid())
+  entityType String
+  entityId   String
+  action     String
+  changedBy  String
+  beforeJson String?
+  afterJson  String?
+  reason     String?
+  metadata   String?
+  createdAt  DateTime @default(now())
+}
+
+// 알림
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  type      String
+  title     String
+  message   String
+  isRead    Boolean   @default(false)
+  payload   String?
+  status    String    @default("PENDING")
+  sentAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// 거래처 (Vendor/Supplier) 관리
+model Vendor {
+  id          String   @id @default(cuid())
+  name        String             // 거래처명
+  category    String             // 카테고리: Equipment, Food, Construction, Service, etc.
+  country     String             // 국가
+  city        String?            // 도시
+  address     String?            // 주소
+  phone       String?            // 대표 전화
+  email       String?            // 대표 이메일
+  website     String?            // 웹사이트
+  notes       String?            // 메모
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  contacts    VendorContact[]
+}
+
+// 거래처 담당자
+model VendorContact {
+  id          String   @id @default(cuid())
+  vendorId    String
+  name        String             // 담당자 이름
+  position    String?            // 직책
+  phone       String?            // 전화번호
+  mobile      String?            // 휴대폰
+  email       String?            // 이메일
+  isPrimary   Boolean  @default(false) // 주 담당자 여부
+  notes       String?            // 메모
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  vendor      Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+}
+
+// 가격 변동 이력
+model PriceHistory {
+  id              String                  @id @default(cuid())
+  templateItemId  String                  // IngredientTemplateItem ID
+  oldPrice        Float                   // 변경 전 가격
+  newPrice        Float                   // 변경 후 가격
+  currency        String
+  changedBy       String                  // 변경한 사용자 ID
+  reason          String?                 // 변경 사유
+  createdAt       DateTime                @default(now())
+  templateItem    IngredientTemplateItem  @relation(fields: [templateItemId], references: [id], onDelete: Cascade)
+}
+
+// 가격/원가 모듈
+model Ingredient {
+  id          String         @id @default(cuid())
+  nameEn      String
+  nameLocal   String?
+  unitType    String
+  category    String
+  createdAt   DateTime       @default(now())
+  prices      GroceryPrice[]
+  recipeLines RecipeLine[]
+}
+
+model GroceryPrice {
+  id             String     @id @default(cuid())
+  ingredientId   String
+  country        String
+  retailer       String
+  packageSize    Float
+  packageUnit    String
+  packagePrice   Float
+  currency       String
+  taxIncluded    Boolean    @default(true)
+  normalizedCost Float
+  asOf           DateTime
+  sourceUrl      String?
+  notes          String?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  ingredient     Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+}
+
+model Recipe {
+  id        String       @id @default(cuid())
+  menuItem  String
+  version   Int          @default(1)
+  country   String?
+  yield     Float?
+  notes     String?
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+  lines     RecipeLine[]
+}
+
+model RecipeLine {
+  id           String     @id @default(cuid())
+  recipeId     String
+  ingredientId String
+  qty          Float
+  qtyUnit      String
+  recipe       Recipe     @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  ingredient   Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+}
+
+model CompetitorPrice {
+  id        String   @id @default(cuid())
+  country   String
+  brand     String
+  menuItem  String
+  size      String?
+  price     Float
+  currency  String
+  asOf      DateTime
+  source    String?
+  createdAt DateTime @default(now())
+}
+
+model FXRate {
+  id           String   @id @default(cuid())
+  fromCurrency String
+  toCurrency   String
+  rate         Float
+  asOf         DateTime
+  source       String?
+  createdAt    DateTime @default(now())
+}
+
+model Setting {
+  id    String @id @default(cuid())
+  key   String @unique
+  value String
+}
+
+// 식재료 마스터 데이터
+model IngredientMaster {
+  id          String                   @id @default(cuid())
+  category    String                   // Oil, Raw chicken, Sauce, Powder, Dry goods, Food, Produced
+  koreanName  String
+  englishName String
+  quantity    Float                    @default(0)
+  unit        String                   // ml, g, ea, pcs
+  yieldRate   Float                    @default(100) // 수율 (%)
+  createdAt   DateTime                 @default(now())
+  updatedAt   DateTime                 @updatedAt
+  templateItems IngredientTemplateItem[]
+  manualIngredients ManualIngredient[]
+}
+
+// 식재료 템플릿 (국가별/매장별 버전)
+model IngredientTemplate {
+  id          String                   @id @default(cuid())
+  name        String                   // 템플릿 이름 (예: Mexico, Canada, Colombia)
+  country     String?                  // 국가 코드
+  description String?
+  storeIds    String?                  // 적용 매장 ID들 (comma separated)
+  isActive    Boolean                  @default(true)
+  createdAt   DateTime                 @default(now())
+  updatedAt   DateTime                 @updatedAt
+  items       IngredientTemplateItem[]
+  costVersions ManualCostVersion[]
+  manualGroups ManualGroup[]
+}
+
+// 템플릿별 식재료 상세 (가격, 수량 등 오버라이드)
+model IngredientTemplateItem {
+  id              String             @id @default(cuid())
+  templateId      String
+  ingredientId    String
+  category        String?            // 오버라이드 카테고리
+  koreanName      String?            // 오버라이드 한글명
+  englishName     String?            // 오버라이드 영문명
+  quantity        Float?             // 오버라이드 수량
+  unit            String?            // 오버라이드 단위
+  yieldRate       Float?             // 오버라이드 수율
+  price           Float              @default(0) // 해당 템플릿(국가)의 가격
+  currency        String             @default("CAD") // 화폐 단위
+  notes           String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  template        IngredientTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  ingredient      IngredientMaster   @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+  priceHistory    PriceHistory[]
+
+  @@unique([templateId, ingredientId])
+}
+
+// ========================================
+// 매뉴얼 원가 관리 모델
+// ========================================
+
+// 매뉴얼 그룹 (가격 템플릿과 매뉴얼들을 묶는 단위)
+model ManualGroup {
+  id              String             @id @default(cuid())
+  name            String             // 그룹명 (예: "Canada Menu", "Mexico Menu")
+  description     String?
+  templateId      String?            // 적용된 가격 템플릿
+  currency        String             @default("CAD")
+  isActive        Boolean            @default(true)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  template        IngredientTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  manuals         MenuManual[]
+}
+
+// 메뉴 매뉴얼 (레시피 저장)
+model MenuManual {
+  id              String             @id @default(cuid())
+  name            String             // 메뉴명 (영문)
+  koreanName      String?            // 메뉴명 (한글)
+  imageUrl        String?            // 메뉴 이미지 URL
+  shelfLife       String?            // 유통기한
+  yield           Float?             // 생산량
+  yieldUnit       String?            // 생산량 단위
+  sellingPrice    Float?             // 판매가
+  notes           String?
+  cookingMethod   String?            // JSON 형태의 조리법
+  isActive        Boolean            @default(true)
+  isArchived      Boolean            @default(false)
+  deletedAt       DateTime?
+  deletedBy       String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  groupId         String?            // 소속 그룹
+  group           ManualGroup?       @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  ingredients     ManualIngredient[]
+  costVersions    ManualCostVersion[]
+}
+
+// 매뉴얼 재료 (레시피 구성 재료)
+model ManualIngredient {
+  id              String             @id @default(cuid())
+  manualId        String
+  ingredientId    String?            // 마스터 식재료 연결 (없으면 직접 입력)
+  name            String             // 재료명 (영문)
+  koreanName      String?            // 재료명 (한글)
+  quantity        Float              // 사용량
+  unit            String             // 단위 (g, ml, ea 등)
+  section         String             @default("MAIN") // MAIN, SAUCE, GARNISH 등
+  sortOrder       Int                @default(0)
+  notes           String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  manual          MenuManual         @relation(fields: [manualId], references: [id], onDelete: Cascade)
+  ingredientMaster IngredientMaster? @relation(fields: [ingredientId], references: [id], onDelete: SetNull)
+  costLines       ManualCostLine[]
+}
+
+// 원가 버전 (매뉴얼 + 가격 템플릿 조합)
+model ManualCostVersion {
+  id              String             @id @default(cuid())
+  manualId        String
+  templateId      String             // 적용된 가격 템플릿
+  name            String             // 버전명 (예: "Mexico Cost v1")
+  description     String?
+  totalCost       Float              @default(0) // 총 원가
+  currency        String             @default("CAD")
+  costPerUnit     Float?             // 단위당 원가 (yield로 나눈 값)
+  isActive        Boolean            @default(true)
+  calculatedAt    DateTime?          // 마지막 계산 시점
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  manual          MenuManual         @relation(fields: [manualId], references: [id], onDelete: Cascade)
+  template        IngredientTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  costLines       ManualCostLine[]
+
+  @@unique([manualId, templateId])
+}
+
+// 원가 상세 라인 (각 재료별 원가)
+model ManualCostLine {
+  id              String             @id @default(cuid())
+  costVersionId   String
+  ingredientId    String             // ManualIngredient ID
+  unitPrice       Float              // 단가 (가격 템플릿에서)
+  quantity        Float              // 사용량
+  unit            String             // 단위
+  yieldRate       Float              @default(100) // 수율 (%)
+  lineCost        Float              // 라인 원가 = unitPrice * quantity * (100/yieldRate)
+  notes           String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  costVersion     ManualCostVersion  @relation(fields: [costVersionId], references: [id], onDelete: Cascade)
+  ingredient      ManualIngredient   @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+}
+
+// ========================================
+// 환율 관리 모델
+// ========================================
+
+// 국가별 기준 환율
+model ExchangeRate {
+  id              String   @id @default(cuid())
+  fromCurrency    String   // 기준 화폐 (예: USD)
+  toCurrency      String   // 대상 화폐 (예: MXN, COP, CAD)
+  rate            Float    // 환율
+  isFixed         Boolean  @default(true) // 고정 환율 여부
+  effectiveDate   DateTime @default(now()) // 적용 시작일
+  expiryDate      DateTime? // 만료일 (null이면 무기한)
+  source          String?  // 환율 출처 (manual, api, bank 등)
+  notes           String?
+  createdBy       String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([fromCurrency, toCurrency, effectiveDate])
+}
+
+// 환율 변경 이력
+model ExchangeRateHistory {
+  id              String   @id @default(cuid())
+  fromCurrency    String
+  toCurrency      String
+  oldRate         Float
+  newRate         Float
+  changedBy       String
+  reason          String?
+  createdAt       DateTime @default(now())
+}
+
+// ========================================
+// 재고 관리 모델
+// ========================================
+
+// 매장별 주간 재고
+model StoreInventory {
+  id              String   @id @default(cuid())
+  storeId         String
+  ingredientId    String   // IngredientMaster ID
+  periodStart     DateTime // 기간 시작
+  periodEnd       DateTime // 기간 종료
+  periodWeek      Int?     // 주차 (1-52)
+  periodYear      Int?     // 연도
+  beginningQty    Float    @default(0) // 기초 재고
+  receivedQty     Float    @default(0) // 입고량
+  theoreticalUsage Float   @default(0) // 이론 사용량 (POS 기반)
+  actualUsage     Float    @default(0) // 실제 사용량
+  endingQty       Float    @default(0) // 기말 재고
+  variance        Float    @default(0) // 차이 (Loss)
+  variancePercent Float    @default(0) // 차이율
+  unit            String
+  status          String   @default("DRAFT") // DRAFT, IN_PROGRESS, CONFIRMED, CLOSED
+  notes           String?
+  confirmedAt     DateTime?
+  confirmedBy     String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([storeId, ingredientId, periodStart])
+}
+
+// 입고 기록
+model InventoryReceiving {
+  id              String    @id @default(cuid())
+  storeId         String
+  ingredientId    String    // IngredientMaster ID
+  quantity        Float
+  unit            String
+  receivedDate    DateTime
+  invoiceNumber   String?
+  vendorId        String?
+  unitPrice       Float?
+  totalPrice      Float?
+  currency        String?
+  status          String    @default("PENDING") // PENDING, CONFIRMED, CANCELLED
+  confirmedAt     DateTime?
+  confirmedBy     String?
+  notes           String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+}
+
+// 재고 실사 기록
+model InventoryCount {
+  id              String   @id @default(cuid())
+  storeId         String
+  ingredientId    String   // IngredientMaster ID
+  countDate       DateTime
+  countedQty      Float
+  unit            String
+  countedBy       String
+  previousQty     Float?   // 이전 수량 (비교용)
+  variance        Float?   // 차이
+  notes           String?
+  status          String   @default("COUNTED") // COUNTED, APPROVED, REJECTED
+  approvedAt      DateTime?
+  approvedBy      String?
+  createdAt       DateTime @default(now())
+}
+
+// 재고 조정 이력
+model InventoryAdjustment {
+  id              String   @id @default(cuid())
+  storeId         String
+  ingredientId    String
+  adjustmentType  String   // CARRYOVER, COUNT_ADJUSTMENT, DAMAGE, THEFT, EXPIRED, OTHER
+  previousQty     Float
+  adjustmentQty   Float    // + 또는 -
+  newQty          Float
+  reason          String?
+  reference       String?  // 관련 문서 번호
+  adjustedBy      String
+  approvedBy      String?
+  createdAt       DateTime @default(now())
+}
+
+// ========================================
+// POS 연동 모델
+// ========================================
+
+// 판매 기록
+model SalesRecord {
+  id              String   @id @default(cuid())
+  storeId         String
+  menuId          String?  // MenuManual ID (연결된 경우)
+  posMenuCode     String?  // POS 시스템의 메뉴 코드
+  posMenuName     String?  // POS 시스템의 메뉴명
+  saleDate        DateTime
+  channelType     String   // DINE_IN, TAKE_OUT, DELIVERY
+  quantity        Int
+  unitPrice       Float
+  totalAmount     Float
+  currency        String?
+  posTransactionId String? // POS 트랜잭션 ID
+  createdAt       DateTime @default(now())
+
+  @@index([storeId, saleDate])
+}
+
+// 메뉴-POS 매핑 (Menu Linking)
+model MenuPOSMapping {
+  id              String   @id @default(cuid())
+  menuManualId    String   // MenuManual ID
+  posMenuCode     String   // POS 시스템의 메뉴 코드
+  posMenuName     String   // POS 시스템의 메뉴명
+  storeId         String?  // 매장별 다를 수 있음 (null이면 전체 적용)
+  posSystem       String   @default("TOAST") // TOAST, SQUARE, CLOVER 등
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([menuManualId, posMenuCode, storeId])
+}
+
+// POS 연동 설정
+model POSIntegration {
+  id              String   @id @default(cuid())
+  storeId         String   @unique
+  posSystem       String   // TOAST, SQUARE, CLOVER 등
+  apiKey          String?  // 암호화된 API 키
+  apiSecret       String?  // 암호화된 API 시크릿
+  locationId      String?  // POS 시스템 내 매장 ID
+  webhookUrl      String?
+  isActive        Boolean  @default(true)
+  lastSyncAt      DateTime?
+  syncStatus      String   @default("NEVER") // NEVER, SUCCESS, FAILED, IN_PROGRESS
+  syncError       String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+// ========================================
+// 사용자 프로필 확장
+// ========================================
+
+// 사용자 설정
+model UserPreference {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  language        String   @default("en") // en, ko, es
+  timezone        String?
+  dateFormat      String   @default("YYYY-MM-DD")
+  currency        String   @default("CAD")
+  theme           String   @default("light") // light, dark, system
+  emailNotifications Boolean @default(true)
+  pushNotifications Boolean @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+// 사용자 세션 (자동 로그인용)
+model UserSession {
+  id              String   @id @default(cuid())
+  userId          String
+  token           String   @unique
+  deviceInfo      String?
+  ipAddress       String?
+  expiresAt       DateTime
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  lastUsedAt      DateTime @default(now())
+
+  @@index([userId])
+}
